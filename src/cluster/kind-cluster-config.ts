@@ -26,9 +26,8 @@ export class KindClusterConfig
     private static readonly AddOp = 'add'
     private static readonly CertSansPath = '/apiServer/certSANs/-'
     private static readonly ExtraArgsPath = '/apiServer/extraArgs/-'
-    /** The public host that serves every hive's service-account issuer and key set (the platform edge). */
-    private static readonly IssuerHost = 'agent.pragmatic-tech.ai'
-    private static readonly IssuerPathPrefix = '/hives/'
+    /** Where the platform edge serves every hive's service-account issuer and key set: `<base><label>/sa`. */
+    private static readonly IssuerBase = 'https://agent.pragmatic-tech.ai/hives/'
     private static readonly IssuerPathSuffix = '/sa'
     private static readonly JwksPathSuffix = '/keys'
     private static readonly IssuerArgName = 'service-account-issuer'
@@ -46,7 +45,7 @@ export class KindClusterConfig
     public ApiServerExtraArgs(spec: ClusterSpec): ApiServerArg[]
     {
         const K = KindClusterConfig
-        const issuer = 'https://' + K.IssuerHost + K.IssuerPathPrefix + spec.HiveLabel + K.IssuerPathSuffix
+        const issuer = K.IssuerBase + spec.HiveLabel + K.IssuerPathSuffix
         return [
             new ApiServerArg(K.IssuerArgName, issuer),
             new ApiServerArg(K.JwksUriArgName, issuer + K.JwksPathSuffix),
