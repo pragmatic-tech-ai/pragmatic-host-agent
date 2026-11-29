@@ -26,19 +26,31 @@ export class KindClusterConfig
     private static readonly AddOp = 'add'
     private static readonly CertSansPath = '/apiServer/certSANs/-'
     private static readonly ExtraArgsPath = '/apiServer/extraArgs/-'
+    /** The public host that serves every hive's service-account issuer and key set (the platform edge). */
+    private static readonly IssuerHost = 'agent.pragmatic-tech.ai'
+    private static readonly IssuerPathPrefix = '/hives/'
+    private static readonly IssuerPathSuffix = '/sa'
+    private static readonly JwksPathSuffix = '/keys'
+    private static readonly IssuerArgName = 'service-account-issuer'
+    private static readonly JwksUriArgName = 'service-account-jwks-uri'
 
     public constructor(private readonly nodeImage: string = KindClusterConfig.NodeImage)
     {
     }
 
     /**
-     * The API server flags this cluster adds to kind's own, in order. None today; lane b5 (workload identity, Task 7)
-     * answers `service-account-issuer` and `service-account-jwks-uri` here from `spec.HiveLabel`.
+     * The API server flags this cluster adds to kind's own, in order: the platform issuer
+     * (`https://agent.pragmatic-tech.ai/hives/<label>/sa`) and the key set URI under it, both from `spec.HiveLabel`, so
+     * a workload's service-account token is verifiable by a cloud STS through the platform's public key set.
      */
     public ApiServerExtraArgs(spec: ClusterSpec): ApiServerArg[]
     {
-        void spec
-        return []
+        const K = KindClusterConfig
+        const issuer = 'https://' + K.IssuerHost + K.IssuerPathPrefix + spec.HiveLabel + K.IssuerPathSuffix
+        return [
+            new ApiServerArg(K.IssuerArgName, issuer),
+            new ApiServerArg(K.JwksUriArgName, issuer + K.JwksPathSuffix),
+        ]
     }
 
     /** The JSON 6902 operations on kind's generated ClusterConfiguration: append the SAN, then each extra flag. */

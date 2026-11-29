@@ -18,7 +18,7 @@ class KindFixture
     }
 }
 
-/** A config with one API-server flag, as lane b5's issuer flags will be added. */
+/** A config overriding the flags with one of its own: the seam stays open to subclasses. */
 class IssuerConfig extends KindClusterConfig
 {
     public override ApiServerExtraArgs(spec: ClusterSpec): ApiServerArg[]
@@ -112,7 +112,7 @@ describe('KindClusterDriver', () =>
 
 describe('KindClusterConfig', () =>
 {
-    it('binds the API server on 127.0.0.1:<port>, pins the node image by digest, adds the mesh SAN and no port mappings', () =>
+    it('binds the API server on 127.0.0.1:<port>, pins the node image by digest, adds the mesh SAN and the platform issuer flags, and no port mappings', () =>
     {
         const text = new KindClusterConfig().Render(KindFixture.Spec)
         assert.equal(text, [
@@ -130,16 +130,27 @@ describe('KindClusterConfig', () =>
             '    version: v1beta4',
             '    kind: ClusterConfiguration',
             '    patch: |',
-            '      [{"op":"add","path":"/apiServer/certSANs/-","value":"100.64.0.7"}]',
+            '      [{"op":"add","path":"/apiServer/certSANs/-","value":"100.64.0.7"},' +
+                '{"op":"add","path":"/apiServer/extraArgs/-","value":{"name":"service-account-issuer","value":"https://agent.pragmatic-tech.ai/hives/acme-ab2c/sa"}},' +
+                '{"op":"add","path":"/apiServer/extraArgs/-","value":{"name":"service-account-jwks-uri","value":"https://agent.pragmatic-tech.ai/hives/acme-ab2c/sa/keys"}}]',
             '',
         ].join('\n'))
         assert.ok(!text.includes('extraPortMappings'))
         assert.match(KindClusterConfig.NodeImage, /^kindest\/node:v1\.(3[0-9])\.\d+@sha256:[0-9a-f]{64}$/)
     })
 
-    it('appends each API-server flag ApiServerExtraArgs names (the seam lane b5 fills from the hive label)', () =>
+    it('kind clusters are created with the platform issuer', () =>
     {
-        assert.deepEqual(new KindClusterConfig().ApiServerExtraArgs(KindFixture.Spec), [])
+        assert.deepEqual(new KindClusterConfig().ApiServerExtraArgs(KindFixture.Spec), [
+            new ApiServerArg('service-account-issuer', 'https://agent.pragmatic-tech.ai/hives/acme-ab2c/sa'),
+            new ApiServerArg('service-account-jwks-uri', 'https://agent.pragmatic-tech.ai/hives/acme-ab2c/sa/keys'),
+        ])
+        const other = new ClusterSpec('pragmatic-hosted-p2', 16445, '100.64.0.8', 'beta-q7x2')
+        assert.equal(new KindClusterConfig().ApiServerExtraArgs(other)[0]?.Value, 'https://agent.pragmatic-tech.ai/hives/beta-q7x2/sa')
+    })
+
+    it('appends each API-server flag ApiServerExtraArgs names, in order, after the mesh SAN', () =>
+    {
         assert.deepEqual(new IssuerConfig().KubeadmPatch(KindFixture.Spec), [
             { op: 'add', path: '/apiServer/certSANs/-', value: '100.64.0.7' },
             { op: 'add', path: '/apiServer/extraArgs/-', value: { name: 'service-account-issuer', value: 'https://acme-ab2c.issuer.example' } },
