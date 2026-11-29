@@ -15,6 +15,8 @@ import { HostAgentLoop, RepeatingTask } from './host-agent-loop.js'
 import { HostAgentShutdown } from './host-agent-shutdown.js'
 import { HostIdentity } from './identity/host-identity.js'
 import { KubectlHostedKubeFactory } from './kube/hosted-kube.js'
+import { HostTunnelClient, HostTunnelPass } from './tunnel/host-tunnel-client.js'
+import { TunnelUrl } from './tunnel/tunnel-url.js'
 import { PlacementPuller } from './placement/placement-puller.js'
 import { PlacementReconciler } from './placement/placement-reconciler.js'
 import { TimerDelay, type IDelay } from './process/delay.js'
@@ -155,9 +157,10 @@ export class HostAgentMain
     {
         const runner = new NodeProcessRunner()
         const store = new PlacementStore(files, logger)
+        const driver = new KindClusterDriver(runner, files, HostAgentMain.IngressManifestPath())
         const reconciler = new PlacementReconciler({
             Store: store,
-            Driver: new KindClusterDriver(runner, files, HostAgentMain.IngressManifestPath()),
+            Driver: driver,
             Ports: new PortAllocator(settings.Ports),
             Engine: new EngineInstaller(runner, files),
             Kube: new KubectlHostedKubeFactory(runner),
@@ -170,7 +173,8 @@ export class HostAgentMain
             Logger: logger,
         })
         const reporter = new CapacityReporter(new DockerMachineProbe(runner, settings.StateDir), store, settings.HiveSlots, HostAgentComponent.Version)
-        return new HostAgentLoop(channel, reporter, new PlacementPuller(channel, store, reconciler, logger), reconciler, logger)
+        const tunnel = new HostTunnelClient({ Url: TunnelUrl.Of(state.ChannelUrl), Channel: channel, Driver: driver, AgentVersion: HostAgentComponent.Version, Logger: logger })
+        return new HostAgentLoop(channel, reporter, new PlacementPuller(channel, store, reconciler, logger), reconciler, logger, HostAgentLoop.IntervalMs, new HostTunnelPass(store, tunnel))
     }
 
     private static async TrustRoot(path: string): Promise<SigningPublicKey>

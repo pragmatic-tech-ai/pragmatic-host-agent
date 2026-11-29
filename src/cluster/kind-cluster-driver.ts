@@ -1,8 +1,21 @@
 import { ClusterKind } from '@pragmatic-tech-ai/pragmatic-hive-protocol'
 import { CheckedRunner, ProcessCommand, type IProcessRunner } from '../process/process-runner.js'
 import type { StateFiles } from '../state/state-files.js'
-import { ClusterAccess, type ClusterSpec, type IClusterDriver } from './cluster-driver.js'
+import { ClusterAccess, ClusterNames, type ClusterSpec, type IClusterDriver } from './cluster-driver.js'
 import { KindClusterConfig } from './kind-cluster-config.js'
+
+/** The cluster's node container has no address (the cluster is not running). */
+export class IngressAddressUnknownError extends Error
+{
+    private static readonly ErrorName = 'IngressAddressUnknownError'
+    private static readonly Text = 'the hosted cluster node has no container address'
+
+    public constructor()
+    {
+        super(IngressAddressUnknownError.Text)
+        this.name = IngressAddressUnknownError.ErrorName
+    }
+}
 
 /**
  * IClusterDriver over the `kind` CLI (and `kubectl` for the add-ons), every call an argument vector with a deadline. A
@@ -28,6 +41,12 @@ export class KindClusterDriver implements IClusterDriver
     public static readonly RolloutTimeoutMs = 10 * 60 * 1000
     public static readonly ShortTimeoutMs = 2 * 60 * 1000
     private static readonly KindProgram = 'kind'
+    private static readonly Docker = 'docker'
+    private static readonly Inspect = 'inspect'
+    private static readonly FormatFlag = '--format'
+    /** The node's address on the kind network (`kind`): the first address when docker lists several networks. */
+    private static readonly AddressFormat = '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}'
+    private static readonly Address = /^(?:\d{1,3}\.){3}\d{1,3}$/
     private static readonly Kubectl = 'kubectl'
     private static readonly Create = 'create'
     private static readonly Delete = 'delete'
@@ -48,6 +67,7 @@ export class KindClusterDriver implements IClusterDriver
     private static readonly OverwriteFlag = '--overwrite'
     private static readonly NamespaceFlag = '--namespace'
     private static readonly MarkerNewline = '\n'
+    private static readonly Whitespace = /\s+/
     private static readonly Newline = /\r?\n/
     private static readonly Wait = '5m'
     private static readonly IngressNamespace = 'ingress-nginx'
@@ -116,6 +136,19 @@ export class KindClusterDriver implements IClusterDriver
         const D = KindClusterDriver
         const result = await this.run.Run(new ProcessCommand(D.KindProgram, [D.Get, D.Clusters], undefined, D.ShortTimeoutMs))
         return result.Stdout.split(D.Newline).some(line => line.trim() === name)
+    }
+
+    /** The node container's address on the `kind` docker network (`docker inspect`); the controller's hostPort 443 answers there. */
+    public async IngressAddressOf(name: string): Promise<string>
+    {
+        const D = KindClusterDriver
+        const result = await this.run.Run(new ProcessCommand(D.Docker, [D.Inspect, D.FormatFlag, D.AddressFormat, ClusterNames.NodeContainerOf(name)], undefined, D.ShortTimeoutMs))
+        const address = result.Stdout.trim().split(KindClusterDriver.Whitespace)[0] ?? ''
+        if (!D.Address.test(address))
+        {
+            throw new IngressAddressUnknownError()
+        }
+        return address
     }
 
     private async ExportKubeconfig(name: string, kubeconfig: string): Promise<void>

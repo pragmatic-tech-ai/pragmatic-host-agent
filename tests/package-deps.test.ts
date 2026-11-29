@@ -14,7 +14,7 @@ class PackageDepsFixture
     public static readonly Utf8 = 'utf8'
     public static readonly Forbidden: readonly string[] = ['@pragmatic-tech-ai/todl', '@pragmatic-tech-ai/todl-runtime', '@pragmatic-tech-ai/mural']
     public static readonly Dependencies: readonly string[] = [
-        '@pragmatic-tech-ai/pragmatic-component', '@pragmatic-tech-ai/pragmatic-hive-protocol', '@pragmatic-tech-ai/pragmatic-observability',
+        '@pragmatic-tech-ai/pragmatic-component', '@pragmatic-tech-ai/pragmatic-hive-protocol', '@pragmatic-tech-ai/pragmatic-observability', 'ws',
     ]
     public static readonly DependencyFields: readonly string[] = ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies']
 

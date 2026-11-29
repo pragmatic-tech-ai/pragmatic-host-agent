@@ -44,6 +44,11 @@ export class FakeClusterDriver implements IClusterDriver
         return Promise.resolve(new ClusterAccess(name, '/state/clusters/' + name + '/kubeconfig'))
     }
 
+    public IngressAddressOf(name: string): Promise<string>
+    {
+        return this.Clusters.has(name) ? Promise.resolve('172.18.0.2') : Promise.reject(new Error('no such cluster ' + name))
+    }
+
     public Delete(name: string): Promise<void>
     {
         this.Deletes.push(name)

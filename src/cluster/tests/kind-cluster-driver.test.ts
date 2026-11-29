@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { after, describe, it } from 'node:test'
 import { ClusterSpec } from '../cluster-driver.js'
 import { ApiServerArg, KindClusterConfig } from '../kind-cluster-config.js'
-import { KindClusterDriver } from '../kind-cluster-driver.js'
+import { IngressAddressUnknownError, KindClusterDriver } from '../kind-cluster-driver.js'
 import { ProcessFailedError } from '../../process/process-runner.js'
 import { FakeProcessRunner, TempState } from '../../tests/fakes.js'
 
@@ -26,6 +26,35 @@ class IssuerConfig extends KindClusterConfig
         return [new ApiServerArg('service-account-issuer', 'https://' + spec.HiveLabel + '.issuer.example')]
     }
 }
+
+describe('KindClusterDriver ingress address (C5.2)', () =>
+{
+    it('asks docker for the node container address on the kind network: argv exactly', async () =>
+    {
+        const state = new TempState()
+        const runner = new FakeProcessRunner().OnPrefix(['docker', 'inspect'], () => FakeProcessRunner.Ok('172.18.0.5 \n'))
+        const address = await new KindClusterDriver(runner, state.Files, KindFixture.Manifest).IngressAddressOf('pragmatic-hosted-p1')
+        assert.equal(address, '172.18.0.5')
+        assert.deepEqual(runner.Argvs, [['docker', 'inspect', '--format', '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}', 'pragmatic-hosted-p1-control-plane']])
+        state.Dispose()
+    })
+
+    it('a node with no address, or a docker that fails, throws', async () =>
+    {
+        const state = new TempState()
+        const empty = new FakeProcessRunner().OnPrefix(['docker', 'inspect'], () => FakeProcessRunner.Ok('\n'))
+        await assert.rejects(new KindClusterDriver(empty, state.Files, KindFixture.Manifest).IngressAddressOf('pragmatic-hosted-p1'), IngressAddressUnknownError)
+        const failing = new FakeProcessRunner().OnPrefix(['docker', 'inspect'], () => FakeProcessRunner.Fail('No such object'))
+        await assert.rejects(new KindClusterDriver(failing, state.Files, KindFixture.Manifest).IngressAddressOf('pragmatic-hosted-p1'), ProcessFailedError)
+        state.Dispose()
+    })
+
+    it('the vendored ingress-nginx controller listens on the node at HTTPS host port 443 (what the tunnel connects to)', () =>
+    {
+        const manifest = readFileSync(new URL('../../../vendor/ingress-nginx/deploy.yaml', import.meta.url), 'utf8')
+        assert.match(manifest, /containerPort: 443\s+hostPort: 443/)
+    })
+})
 
 describe('KindClusterDriver', () =>
 {

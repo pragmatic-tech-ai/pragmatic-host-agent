@@ -33,9 +33,17 @@ export class ClusterNames
     {
     }
 
+    private static readonly NodeSuffix = '-control-plane'
+
     public static For(placementId: string): string
     {
         return ClusterNames.Prefix + placementId
+    }
+
+    /** The docker container of a kind cluster's one node (kind names it `<cluster>-control-plane`). */
+    public static NodeContainerOf(clusterName: string): string
+    {
+        return clusterName + ClusterNames.NodeSuffix
     }
 }
 
@@ -52,4 +60,9 @@ export interface IClusterDriver
     /** The access of a cluster that exists (its kubeconfig re-exported). */
     Access(name: string): Promise<ClusterAccess>
     Delete(name: string): Promise<void>
+    /**
+     * The address of the cluster's ingress controller on this machine (the node's container address; the controller
+     * listens on its HTTPS host port 443), where the host tunnel connects a hive's streams (C5.2).
+     */
+    IngressAddressOf(name: string): Promise<string>
 }

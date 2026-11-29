@@ -46,7 +46,8 @@ export class RepeatingTask
 /**
  * The enrolled host's two loops (C5.1): the capacity report every 30 s on its own (so a placement that takes minutes
  * never makes the host look stale: the scheduler takes hosts reported within 2 min), and the placement work every
- * 30 s: pull, start the placements' runs (in the background), send the pending results, rotate due credentials. A
+ * 30 s: pull, start the placements' runs (in the background), send the pending results, rotate due credentials, refresh the
+ * hive names' tunnel (C5.2). A
  * failing stage is logged by its message and the others still run.
  */
 export class HostAgentLoop
@@ -57,6 +58,7 @@ export class HostAgentLoop
     private static readonly ReconcileFailed = 'placement reconcile failed'
     private static readonly ResultsFailed = 'placement results failed'
     private static readonly RotationFailed = 'credential rotation failed'
+    private static readonly TunnelFailed = 'tunnel refresh failed'
     private static readonly ErrorKey = 'error'
     private static readonly Unknown = 'unknown error'
     private readonly reportTask: RepeatingTask
@@ -68,7 +70,9 @@ export class HostAgentLoop
         private readonly puller: PlacementPuller,
         private readonly reconciler: PlacementReconciler,
         private readonly logger: ILogger,
-        intervalMs: number = HostAgentLoop.IntervalMs)
+        intervalMs: number = HostAgentLoop.IntervalMs,
+        /** The hive names' tunnel (C5.2): refreshed from the placements on each pass of the work. */
+        private readonly tunnel?: { Refresh(): Promise<void>, Stop(): void })
     {
         this.reportTask = new RepeatingTask(intervalMs, () => this.ReportOnce())
         this.workTask = new RepeatingTask(intervalMs, () => this.WorkOnce())
@@ -84,6 +88,7 @@ export class HostAgentLoop
     {
         this.reportTask.Stop()
         this.workTask.Stop()
+        this.tunnel?.Stop()
     }
 
     public async ReportOnce(): Promise<void>
@@ -100,6 +105,7 @@ export class HostAgentLoop
         await this.Guard(H.ReconcileFailed, () => this.reconciler.Kick())
         await this.Guard(H.ResultsFailed, () => this.reconciler.SendResults())
         await this.Guard(H.RotationFailed, () => this.reconciler.RotateCredentials())
+        await this.Guard(H.TunnelFailed, async () => { await this.tunnel?.Refresh() })
     }
 
     private async Guard(failed: string, stage: () => Promise<void>): Promise<void>

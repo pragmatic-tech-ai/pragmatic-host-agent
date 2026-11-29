@@ -44,6 +44,18 @@ version kept in `placement-tombstones.json`), the pull cursor, each cluster's ki
 never holds a platform secret; a hosted hive's one-time code stays in its placement record only until it is written into
 the cluster.
 
+## Hive subdomains: the host tunnel (C5.2)
+
+Every hive placed on this machine answers at `<label>.hives.pragmatic-tech.ai` and `<label>-idp.hives...`, which the platform's edge relays by
+SNI. The machine needs no public address: `HostTunnelClient` (`src/tunnel/`) keeps one outbound WebSocket to
+`wss://<channel>/agent/v2/tunnel`, whose first message is the host's signed `TunnelHello` naming the two names of every placement that
+has a cluster. The platform admits only the names of the hives placed on this host. Each stream the edge opens is connected to the
+ingress of that hive's own kind cluster: the node container's address on the `kind` docker network (`docker inspect`), port 443 (the
+vendored ingress-nginx listens on the node's host port 443), with the client's TLS passed on untouched. When the placements change the
+new tunnel is opened before the old one drains, so a connected hive is never cut by another's placement; a dropped tunnel is re-opened
+with jittered back-off from 1 s to 60 s; with no placed hive there is no tunnel. The hive's own certificate (ACME DNS-01 through the
+platform) is the hive agent's, inside its cluster: this agent never sees a key.
+
 ## Development
 
 Packages come from GitHub Packages (`@pragmatic-tech-ai` scope, `.npmrc` reads the token from `NODE_AUTH_TOKEN`).

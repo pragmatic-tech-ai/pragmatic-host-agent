@@ -49,6 +49,12 @@ export class HostChannel
         }
     }
 
+    /** A message as this host, to the platform (a tunnel hello). */
+    public Sign(kind: MessageKind, body: IMessageBody): SignedEnvelope
+    {
+        return this.signer.Sign(kind, Participant.Platform, body)
+    }
+
     /** One pull: the verified batch (its items still to be verified one by one). */
     public async Pull(after: number, max: number = Pull.MaxItems): Promise<PullBatch>
     {
