@@ -13,6 +13,10 @@ export interface IStreamTargets
 class SessionStream
 {
     public RemoteClosed = false
+    /** The connection to the ingress was made (a stream that never connected is refused, not done). */
+    public Connected = false
+    /** Its ingress could not keep up: the stream is reset. */
+    public Overflowed = false
 
     public constructor(public readonly Socket: Socket)
     {
@@ -29,6 +33,12 @@ export interface TunnelSessionOptions
     AgentVersion: string
     /** How a stream reaches its target (tests); default a TCP connection. */
     Connect?: (host: string, port: number) => Socket
+    /** The tunnel is dropped when the edge has sent nothing (its ping included) for this long (default 90 s). */
+    WatchdogMs?: number
+    /** Bytes written for one stream that its ingress has not taken; more resets that stream (default 4 MiB). */
+    StreamBufferBytes?: number
+    /** A replaced session closes after this long even with streams left (default 10 minutes). */
+    DrainDeadlineMs?: number
 }
 
 /**
@@ -44,6 +54,10 @@ export class TunnelSession
     public static readonly FrameBytes = 64 * 1024
     public static readonly BufferLimitBytes = 1024 * 1024
     public static readonly ReadyTimeoutMs = 10_000
+    public static readonly DefaultWatchdogMs = 90_000
+    public static readonly DefaultStreamBufferBytes = 4 * 1024 * 1024
+    public static readonly DefaultDrainDeadlineMs = 10 * 60_000
+    private static readonly PingEvent = 'ping'
     private static readonly IdBytes = 4
     private static readonly MessageEvent = 'message'
     private static readonly OpenEvent = 'open'
@@ -51,13 +65,13 @@ export class TunnelSession
     private static readonly ErrorEvent = 'error'
     private static readonly DataEvent = 'data'
     private static readonly EndEvent = 'end'
-    private static readonly DrainEvent = 'drain'
     private static readonly ConnectEvent = 'connect'
 
     private ws: WebSocket | undefined
     private ready = false
     private closed = false
     private draining = false
+    private drainTimer: NodeJS.Timeout | undefined
     private readonly streams = new Map<number, SessionStream>()
     private readonly paused = new Set<Socket>()
     private readonly closeHandlers: Array<() => void> = []
@@ -96,20 +110,31 @@ export class TunnelSession
             const ws = new WebSocket(o.Url, { maxPayload: S.FrameBytes + S.IdBytes, handshakeTimeout: S.ReadyTimeoutMs })
             this.ws = ws
             let timer: NodeJS.Timeout | undefined
+            let watchdog: NodeJS.Timeout | undefined
+            // A half-open connection never errors: the edge pings every 30 s, so silence for 90 s means the tunnel is gone.
+            const watch = (): void =>
+            {
+                clearTimeout(watchdog)
+                watchdog = setTimeout(() => ws.terminate(), o.WatchdogMs ?? S.DefaultWatchdogMs)
+            }
             ws.on(S.ErrorEvent, error => reject(error))
+            ws.on(S.PingEvent, watch)
             ws.on(S.OpenEvent, () =>
             {
+                watch()
                 ws.send(o.Channel.Sign(MessageKind.TunnelHello, TunnelHello.Create(o.Names, o.AgentVersion)).Encode())
                 timer = setTimeout(() => ws.terminate(), S.ReadyTimeoutMs)
             })
             ws.on(S.CloseEvent, () =>
             {
                 clearTimeout(timer)
+                clearTimeout(watchdog)
                 this.Lose()
                 reject(new TunnelNotReadyError())
             })
             ws.on(S.MessageEvent, (data: Buffer, isBinary: boolean) =>
             {
+                watch()
                 if (isBinary)
                 {
                     this.OnData(data)
@@ -155,10 +180,18 @@ export class TunnelSession
         })
     }
 
-    /** No new work is expected: the session closes as soon as its last stream ends (at once when it has none). */
+    /**
+     * No new work is expected: the session answers a stream the edge still opens with `refused`, and closes as soon as its
+     * last stream ends (at once when it has none), or after the drain deadline whatever is left.
+     */
     public Drain(): void
     {
         this.draining = true
+        if (!this.closed && this.streams.size > 0)
+        {
+            this.drainTimer = setTimeout(() => this.Close(), this.options.DrainDeadlineMs ?? TunnelSession.DefaultDrainDeadlineMs)
+            this.drainTimer.unref()
+        }
         this.CloseIfIdle()
     }
 
@@ -173,6 +206,11 @@ export class TunnelSession
     {
         const S = TunnelSession
         const ws = this.ws as WebSocket
+        if (this.draining)
+        {
+            this.Send(new CloseStream(frame.StreamId, StreamCloseReason.Refused))
+            return
+        }
         if (this.streams.size >= S.MaxStreams)
         {
             this.Send(new CloseStream(frame.StreamId, StreamCloseReason.Capacity))
@@ -198,13 +236,13 @@ export class TunnelSession
         socket.on(S.ErrorEvent, () => undefined)
         socket.once(S.ConnectEvent, () =>
         {
+            stream.Connected = true
             if (this.streams.get(frame.StreamId) === stream)
             {
                 this.Send(new StreamOpened(frame.StreamId))
             }
         })
         socket.on(S.DataEvent, (chunk: Buffer) => this.Forward(frame.StreamId, chunk, socket))
-        socket.on(S.DrainEvent, () => ws.resume())
         socket.on(S.EndEvent, () => socket.end())
         socket.on(S.CloseEvent, () =>
         {
@@ -214,7 +252,7 @@ export class TunnelSession
                 this.streams.delete(frame.StreamId)
                 if (!stream.RemoteClosed)
                 {
-                    this.Send(new CloseStream(frame.StreamId, StreamCloseReason.Done))
+                    this.Send(new CloseStream(frame.StreamId, TunnelSession.ReasonOf(stream)))
                 }
                 this.CloseIfIdle()
             }
@@ -230,9 +268,11 @@ export class TunnelSession
             return
         }
         const stream = this.streams.get(data.readUInt32BE(0))
-        if (stream !== undefined && !stream.Socket.write(data.subarray(S.IdBytes)))
+        if (stream !== undefined && !stream.Socket.write(data.subarray(S.IdBytes)) && stream.Socket.writableLength > (this.options.StreamBufferBytes ?? S.DefaultStreamBufferBytes))
         {
-            this.ws?.pause()
+            // The tunnel is never paused for one ingress connection (the edge pings, and every other hive shares it): this stream is reset.
+            stream.Overflowed = true
+            stream.Socket.destroy()
         }
     }
 
@@ -288,6 +328,7 @@ export class TunnelSession
             return
         }
         this.closed = true
+        clearTimeout(this.drainTimer)
         for (const stream of this.streams.values())
         {
             stream.Socket.destroy()
@@ -297,6 +338,16 @@ export class TunnelSession
         {
             handler()
         }
+    }
+
+    /** Why a stream this side ends is over: its ingress could not be reached, could not keep up, or it simply finished. */
+    private static ReasonOf(stream: SessionStream): StreamCloseReason
+    {
+        if (stream.Overflowed)
+        {
+            return StreamCloseReason.Error
+        }
+        return stream.Connected ? StreamCloseReason.Done : StreamCloseReason.Refused
     }
 
     private static Dial(host: string, port: number): Socket

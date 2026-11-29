@@ -36,7 +36,13 @@ export class HostTunnelPlan
                 clusters.set(host.slice(0, at) + P.IdpSuffix + host.slice(at), cluster)
             }
         }
-        return new HostTunnelPlan([...clusters.keys()].sort(), clusters)
+        // The hello names at most 64 names: a host with more hives than that (HostSettings allows 32) announces the first 64, sorted.
+        return new HostTunnelPlan([...clusters.keys()].sort().slice(0, HostTunnelClient.MaxNames), clusters)
+    }
+
+    public HasCluster(cluster: string): boolean
+    {
+        return [...this.clusters.values()].includes(cluster)
     }
 
     public ClusterOf(name: string): string | undefined
@@ -65,6 +71,10 @@ export interface HostTunnelOptions
     AddressTtlMs?: number
     /** How a stream reaches its target (tests); default a TCP connection. */
     Connect?: (host: string, port: number) => Socket
+    /** The session options the tests tighten (the watchdog, the stream buffer, the drain deadline). */
+    Session?: { WatchdogMs?: number, StreamBufferBytes?: number, DrainDeadlineMs?: number }
+    /** How often a dropped tunnel is looked at between two passes of the host's loop (default 5 s). */
+    WatchMs?: number
 }
 
 /**
@@ -81,6 +91,9 @@ export class HostTunnelClient implements IStreamTargets
     public static readonly MaxBackoffMs = 60_000
     public static readonly IngressPort = 443
     public static readonly DefaultAddressTtlMs = 60_000
+    public static readonly DefaultWatchMs = 5000
+    /** TunnelHello names at most 64 names: 32 hives, two names each. */
+    public static readonly MaxNames = 64
     private static readonly OpenFailedLine = 'tunnel could not be opened'
     private static readonly DroppedLine = 'tunnel dropped'
     private static readonly OpenedLine = 'tunnel opened'
@@ -96,6 +109,7 @@ export class HostTunnelClient implements IStreamTargets
     private active: TunnelSession | undefined
     private busy = false
     private failures = 0
+    private watch: NodeJS.Timeout | undefined
     private nextAttempt = 0
     private readonly addresses = new Map<string, { Address: string, At: number }>()
 
@@ -107,7 +121,21 @@ export class HostTunnelClient implements IStreamTargets
     public async Refresh(records: readonly PlacementRecord[]): Promise<void>
     {
         this.plan = HostTunnelPlan.Of(records)
+        for (const cluster of [...this.addresses.keys()])
+        {
+            if (!this.plan.HasCluster(cluster))
+            {
+                this.addresses.delete(cluster)
+            }
+        }
+        this.EnsureWatching()
         await this.Converge()
+    }
+
+    /** How many clusters whose ingress address is remembered (it forgets a removed hive cluster at the next pass). */
+    public get KnownClusters(): number
+    {
+        return this.addresses.size
     }
 
     /** The target of a stream for `name`: its cluster's ingress address on port 443. */
@@ -123,8 +151,20 @@ export class HostTunnelClient implements IStreamTargets
 
     public Stop(): void
     {
+        clearInterval(this.watch)
+        this.watch = undefined
         this.active?.Close()
         this.active = undefined
+    }
+
+    /** Between two passes of the host's loop (30 s) a dropped tunnel is looked at every few seconds, so it is back well inside a minute. */
+    private EnsureWatching(): void
+    {
+        if (this.watch === undefined)
+        {
+            this.watch = setInterval(() => void this.Converge().catch(() => undefined), this.options.WatchMs ?? HostTunnelClient.DefaultWatchMs)
+            this.watch.unref()
+        }
     }
 
     /** The wait before attempt `attempt` (1-based): 1 s, doubling to 60 s, spread over 50-100% of it by `jitter`. */
@@ -199,7 +239,7 @@ export class HostTunnelClient implements IStreamTargets
     {
         return new TunnelSession({
             Url: this.options.Url, Channel: this.options.Channel, Names: names, Targets: this, AgentVersion: this.options.AgentVersion,
-            ...(this.options.Connect === undefined ? {} : { Connect: this.options.Connect }),
+            ...(this.options.Connect === undefined ? {} : { Connect: this.options.Connect }), ...(this.options.Session ?? {}),
         })
     }
 

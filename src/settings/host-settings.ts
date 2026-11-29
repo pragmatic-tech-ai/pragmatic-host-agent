@@ -74,7 +74,8 @@ export class HostSettings
     private static readonly MustBeRange = ' must be <first>-<last> (ports 1-65535)'
     private static readonly MustBeAbsolute = ' must be an absolute path'
     private static readonly SlotsTooMany = ' must not exceed the number of ports in PRAGMATIC_HOST_PORT_RANGE'
-    private static readonly MaxSlots = 64
+    /** The tunnel hello names at most 64 names, two per hive. */
+    private static readonly MaxSlots = 32
     private static readonly Slash = '/'
 
     private constructor(
@@ -85,7 +86,9 @@ export class HostSettings
         public readonly HiveSlots: number,
         public readonly Ports: PortRange,
         public readonly EnrolmentCodeFile: string | undefined,
-        public readonly TrustRootFile: string)
+        public readonly TrustRootFile: string,
+        /** The ACME directory the hosted hives order their certificates from (undefined: Let's Encrypt production, the chart default). */
+        public readonly AcmeDirectory: string | undefined = undefined)
     {
     }
 
@@ -152,11 +155,16 @@ export class HostSettings
         {
             problems.push(V.TrustRootFile + S.MustBeAbsolute)
         }
+        const acmeDirectory = S.Text(env, V.AcmeDirectory)
+        if (acmeDirectory !== undefined && !ProtocolNames.HttpsUrl.test(acmeDirectory))
+        {
+            problems.push(V.AcmeDirectory + S.MustBeHttps)
+        }
         if (problems.length > 0)
         {
             throw new HostSettingsError(problems)
         }
-        return new HostSettings(stateDir, channelUrl, machine as string, mesh as string, slots, ports as PortRange, codeFile, trustRootFile as string)
+        return new HostSettings(stateDir, channelUrl, machine as string, mesh as string, slots, ports as PortRange, codeFile, trustRootFile as string, acmeDirectory)
     }
 
     private static Text(env: NodeJS.ProcessEnv, name: string): string | undefined

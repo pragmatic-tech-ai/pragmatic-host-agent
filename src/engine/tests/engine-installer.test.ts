@@ -1,0 +1,43 @@
+import assert from 'node:assert/strict'
+import { after, describe, it } from 'node:test'
+import { ClusterAccess } from '../../cluster/cluster-driver.js'
+import { FakeProcessRunner, TempState } from '../../tests/fakes.js'
+import { EngineInstaller, EngineTarget } from '../engine-installer.js'
+
+class InstallerFixture
+{
+    public static readonly Digest = 'sha256:' + 'a'.repeat(64)
+    public static readonly Target = new EngineTarget('0.1.0-early.26', InstallerFixture.Digest, 'acme', 'acme-ab2c.hives.pragmatic-tech.ai')
+    public static readonly Access = new ClusterAccess('pragmatic-hosted-p1', '/state/clusters/pragmatic-hosted-p1/kubeconfig')
+
+    public static Runner(): FakeProcessRunner
+    {
+        return new FakeProcessRunner().OnPrefix(['helm', 'pull'], () => FakeProcessRunner.Ok('Pulled: x\nDigest: ' + InstallerFixture.Digest + '\n'))
+    }
+
+    public static HelmInstall(runner: FakeProcessRunner): string[]
+    {
+        return runner.Argvs.find(argv => argv[0] === 'helm' && argv[1] === 'upgrade') as string[]
+    }
+}
+
+describe('EngineInstaller ACME directory (C5.2)', () =>
+{
+    const states: TempState[] = []
+    after(() => states.forEach(state => state.Dispose()))
+
+    it('passes the ACME directory to the chart, as a string value, only when the host sets one', async () =>
+    {
+        const state = new TempState()
+        states.push(state)
+        const staging = 'https://acme-staging-v02.api.letsencrypt.org/directory'
+        const withStaging = InstallerFixture.Runner()
+        await new EngineInstaller(withStaging, state.Files, undefined, staging).Install(InstallerFixture.Access, InstallerFixture.Target)
+        const argv = InstallerFixture.HelmInstall(withStaging)
+        const at = argv.indexOf('agent.acmeDirectory=' + staging)
+        assert.ok(at > 0 && argv[at - 1] === '--set-string')
+        const plain = InstallerFixture.Runner()
+        await new EngineInstaller(plain, state.Files).Install(InstallerFixture.Access, InstallerFixture.Target)
+        assert.ok(!InstallerFixture.HelmInstall(plain).some(part => part.startsWith('agent.acmeDirectory')), 'unset: the chart default, Lets Encrypt production')
+    })
+})

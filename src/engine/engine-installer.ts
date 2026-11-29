@@ -80,6 +80,7 @@ export class EngineInstaller
     private static readonly ConsoleBaseDomain = 'console.baseDomain'
     private static readonly ConsoleAddress = 'console.address=relayed-hive-subdomain'
     private static readonly TlsMode = 'tls.mode=self-signed'
+    private static readonly AcmeDirectory = 'agent.acmeDirectory'
     private static readonly ApiVersion = 'v1'
     private static readonly ListKind = 'List'
     private static readonly NamespaceKind = 'Namespace'
@@ -87,7 +88,8 @@ export class EngineInstaller
     private static readonly OpaqueType = 'Opaque'
     private readonly run: CheckedRunner
 
-    public constructor(runner: IProcessRunner, private readonly files: StateFiles, private readonly chartReference: string = EngineInstaller.ChartReference)
+    /** `acmeDirectory`: the ACME directory the hive agent orders its certificates from (the chart default, Let's Encrypt production, when undefined). */
+    public constructor(runner: IProcessRunner, private readonly files: StateFiles, private readonly chartReference: string = EngineInstaller.ChartReference, private readonly acmeDirectory: string | undefined = undefined)
     {
         this.run = new CheckedRunner(runner)
     }
@@ -143,6 +145,7 @@ export class EngineInstaller
             E.SetStringFlag, E.ConsoleBaseDomain + E.Assign + target.HiveHostName,
             E.SetStringFlag, E.ConsoleAddress,
             E.SetStringFlag, E.TlsMode,
+            ...(this.acmeDirectory === undefined ? [] : [E.SetStringFlag, E.AcmeDirectory + E.Assign + this.acmeDirectory]),
             ...(atomic ? [E.AtomicFlag] : []),
             E.WaitFlag, E.TimeoutFlag, E.HelmWait,
         ], undefined, E.HelmProcessTimeoutMs))

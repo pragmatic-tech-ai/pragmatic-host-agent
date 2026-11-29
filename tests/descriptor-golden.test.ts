@@ -13,7 +13,7 @@ class DescriptorGoldenFixture
     public static readonly Here = dirname(fileURLToPath(import.meta.url))
     public static readonly App = ReleaseApp.HostAgent
     public static readonly Golden = join(DescriptorGoldenFixture.Here, '..', 'src', 'tests', 'fixtures', 'pragmatic-host-agent.component.json')
-    public static readonly PinnedDigest = 'sha256:9ed3a890539b18cc24bcc4718ae282fdfba98f25566935c8e870fe2f4adab0ea'
+    public static readonly PinnedDigest = 'sha256:f0f9e645be15976e2a74ea87d947f7c83602c4dd127b2ed3644bbc7c9263970f'
     public static readonly PackageJson = join(DescriptorGoldenFixture.Here, '..', 'package.json')
     public static readonly Utf8 = 'utf8'
 

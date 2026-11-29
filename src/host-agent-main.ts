@@ -162,7 +162,7 @@ export class HostAgentMain
             Store: store,
             Driver: driver,
             Ports: new PortAllocator(settings.Ports),
-            Engine: new EngineInstaller(runner, files),
+            Engine: new EngineInstaller(runner, files, undefined, settings.AcmeDirectory),
             Kube: new KubectlHostedKubeFactory(runner),
             Credentials: new ClusterCredentialIssuer(clock),
             Channel: channel,

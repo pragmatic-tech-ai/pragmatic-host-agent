@@ -11,6 +11,7 @@ class HostAgentEnv
     public readonly PortRange = 'PRAGMATIC_HOST_PORT_RANGE'
     public readonly EnrolmentCodeFile = 'PRAGMATIC_HOST_ENROLMENT_CODE_FILE'
     public readonly TrustRootFile = 'PRAGMATIC_HOST_TRUST_ROOT_FILE'
+    public readonly AcmeDirectory = 'PRAGMATIC_HOST_ACME_DIRECTORY'
 }
 
 /** The settings' defaults. */
@@ -33,7 +34,7 @@ export class HostAgentComponent
 {
     public static readonly Name = 'pragmatic-host-agent'
     /** The descriptor version: this application's package version (the release test pins it to package.json). */
-    public static readonly Version = '0.1.8'
+    public static readonly Version = '0.1.9'
     public static readonly Env = new HostAgentEnv()
     public static readonly Defaults = new HostAgentDefaults()
 
@@ -50,10 +51,11 @@ export class HostAgentComponent
                     { name: 'channelUrl', type: SettingType.Url, source: HostAgentComponent.Env.ChannelUrl, default: HostAgentComponent.Defaults.ChannelUrl, description: 'The platform agent channel the host enrols over (the enrolment answer names the one used after).' },
                     { name: 'machineName', type: SettingType.String, source: HostAgentComponent.Env.MachineName, required: true, description: 'The machine name the host enrols with (a DNS label).' },
                     { name: 'meshAddress', type: SettingType.String, source: HostAgentComponent.Env.MeshAddress, required: true, description: 'The machine mesh address the platform reaches the hosted clusters API servers at.' },
-                    { name: 'hiveSlots', type: SettingType.Integer, source: HostAgentComponent.Env.HiveSlots, default: HostAgentComponent.Defaults.HiveSlots, minimum: 1, maximum: 64, description: 'How many Hosted hives the machine holds at most.' },
+                    { name: 'hiveSlots', type: SettingType.Integer, source: HostAgentComponent.Env.HiveSlots, default: HostAgentComponent.Defaults.HiveSlots, minimum: 1, maximum: 32, description: 'How many Hosted hives the machine holds at most.' },
                     { name: 'portRange', type: SettingType.String, source: HostAgentComponent.Env.PortRange, default: HostAgentComponent.Defaults.PortRange, description: 'The API-server ports the clusters bind on 127.0.0.1, <first>-<last>.' },
                     { name: 'enrolmentCode', type: SettingType.String, source: HostAgentComponent.Env.EnrolmentCodeFile, secret: true, description: 'The one-time host enrolment code from the platform admin console (read once, before enrolment).' },
                     { name: 'trustRootFile', type: SettingType.String, source: HostAgentComponent.Env.TrustRootFile, required: true, description: 'The pinned platform signing key (public, PEM) the enrolment answer must be signed by.' },
+                    { name: 'acmeDirectory', type: SettingType.Url, source: HostAgentComponent.Env.AcmeDirectory, description: 'The ACME directory the hosted hives order their certificates from (empty: Lets Encrypt production; a staging directory for a first run).' },
                 ],
             },
         ],

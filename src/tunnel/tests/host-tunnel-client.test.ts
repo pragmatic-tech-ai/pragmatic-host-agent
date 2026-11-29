@@ -71,6 +71,8 @@ class FakeIngress
     public readonly Received: Buffer[] = []
     public readonly Sockets: Socket[] = []
     public Port = 0
+    /** The first connection never reads what it is sent (a stuck ingress). */
+    public StallFirst = false
     private readonly server: Server
 
     public constructor(private readonly tag: string)
@@ -78,6 +80,12 @@ class FakeIngress
         this.server = createServer(socket =>
         {
             this.Sockets.push(socket)
+            if (this.StallFirst && this.Sockets.length === 1)
+            {
+                socket.pause()
+                socket.on('error', () => undefined)
+                return
+            }
             socket.on('data', (chunk: Buffer) =>
             {
                 this.Received.push(chunk)
@@ -115,6 +123,7 @@ class TunnelWorld
     public readonly Driver = new FakeClusterDriver()
     public Clock = 1_000_000
     public Client!: HostTunnelClient
+    public Options: Partial<ConstructorParameters<typeof HostTunnelClient>[0]> = {}
 
     public async Start(random: () => number = () => 0): Promise<void>
     {
@@ -136,6 +145,7 @@ class TunnelWorld
         this.Client = new HostTunnelClient({
             Url: this.Edge.Url, Channel: channel, Driver: this.Driver, AgentVersion: '0.1.8', Logger: new NullLogger(), Now: () => this.Clock, Random: random,
             Connect: (host: string): Socket => connect({ host: '127.0.0.1', port: host === '10.0.0.1' ? this.Acme.Port : this.Globex.Port }),
+            ...this.Options,
         })
     }
 
@@ -178,10 +188,11 @@ describe('HostTunnelClient', () =>
         }
     })
 
-    async function started(random?: () => number): Promise<TunnelWorld>
+    async function started(random?: () => number, setup?: (world: TunnelWorld) => void): Promise<TunnelWorld>
     {
         const world = new TunnelWorld()
         worlds.push(world)
+        setup?.(world)
         await world.Start(random)
         return world
     }
@@ -289,6 +300,103 @@ describe('HostTunnelClient', () =>
         first.send(TunnelFrames.Encode(new CloseStream(1, StreamCloseReason.Done)))
         void closing
         await TunnelWorld.Until(() => first.readyState === 3)
+    })
+
+    it('an ingress that cannot keep up gets its stream reset; the shared tunnel is never paused for it', async () =>
+    {
+        const world = await started(undefined, w =>
+        {
+            w.Acme.StallFirst = true
+            w.Options = { Session: { StreamBufferBytes: 300_000 } }
+        })
+        await world.Client.Refresh([TunnelWorld.Placement('p-1', TunnelWorld.AcmeConsole), TunnelWorld.Placement('p-2', TunnelWorld.GlobexConsole)])
+        const ws = world.Edge.Sessions[0] as WebSocket
+        const opened = world.Edge.Next(ws)
+        ws.send(TunnelFrames.Encode(new OpenStream(1, TunnelWorld.AcmeConsole)))
+        await opened
+        const seen: Array<ReturnType<typeof TunnelFrames.Decode>> = []
+        ws.on('message', (data: Buffer, isBinary: boolean) =>
+        {
+            if (!isBinary)
+            {
+                seen.push(TunnelFrames.Decode(data.toString()))
+            }
+        })
+        const header = Buffer.alloc(4)
+        header.writeUInt32BE(1, 0)
+        for (let index = 0; index < 60; index += 1)
+        {
+            ws.send(Buffer.concat([header, Buffer.alloc(60_000, 3)]), { binary: true })
+        }
+        await TunnelWorld.Until(() => seen.some(frame => frame instanceof CloseStream && frame.StreamId === 1 && frame.Reason === StreamCloseReason.Error), 5000)
+        assert.equal(ws.readyState, 1)
+        const second = world.Edge.Next(ws)
+        ws.send(TunnelFrames.Encode(new OpenStream(2, TunnelWorld.GlobexConsole)))
+        assert.deepEqual(TunnelFrames.Decode((await second).Text as string).ToJson(), new StreamOpened(2).ToJson())
+    })
+
+    it('a stream whose ingress cannot be reached is refused, not done', async () =>
+    {
+        const world = await started()
+        await world.Client.Refresh([TunnelWorld.Placement('p-1', TunnelWorld.AcmeConsole)])
+        const ws = world.Edge.Sessions[0] as WebSocket
+        await world.Acme.Stop()
+        const answer = world.Edge.Next(ws)
+        ws.send(TunnelFrames.Encode(new OpenStream(1, TunnelWorld.AcmeConsole)))
+        const frame = TunnelFrames.Decode((await answer).Text as string)
+        assert.ok(frame instanceof CloseStream && frame.Reason === StreamCloseReason.Refused)
+    })
+
+    it('a tunnel the edge falls silent on is dropped, and a watching client opens it again between two passes of the loop', async () =>
+    {
+        const world = await started(() => 0, w =>
+        {
+            w.Options = { Session: { WatchdogMs: 150 }, WatchMs: 40 }
+        })
+        const acme = TunnelWorld.Placement('p-1', TunnelWorld.AcmeConsole)
+        await world.Client.Refresh([acme])
+        await TunnelWorld.Until(() => (world.Edge.Sessions[0] as WebSocket).readyState === 3, 3000)
+        world.Clock += 600
+        await TunnelWorld.Until(() => world.Edge.Sessions.length >= 2, 3000)
+    })
+
+    it('a replaced session refuses new streams and closes at its drain deadline whatever is left', async () =>
+    {
+        const world = await started(undefined, w =>
+        {
+            w.Options = { Session: { DrainDeadlineMs: 150 } }
+        })
+        const acme = TunnelWorld.Placement('p-1', TunnelWorld.AcmeConsole)
+        await world.Client.Refresh([acme])
+        const first = world.Edge.Sessions[0] as WebSocket
+        const opened = world.Edge.Next(first)
+        first.send(TunnelFrames.Encode(new OpenStream(1, TunnelWorld.AcmeConsole)))
+        await opened
+        await world.Client.Refresh([acme, TunnelWorld.Placement('p-2', TunnelWorld.GlobexConsole)])
+        const refused = world.Edge.Next(first)
+        first.send(TunnelFrames.Encode(new OpenStream(2, TunnelWorld.AcmeConsole)))
+        const frame = TunnelFrames.Decode((await refused).Text as string)
+        assert.ok(frame instanceof CloseStream && frame.Reason === StreamCloseReason.Refused, 'a drained session takes no new stream')
+        await TunnelWorld.Until(() => first.readyState === 3, 3000)
+    })
+
+    it('forgets the ingress address of a cluster that is gone, and announces at most 64 names', async () =>
+    {
+        const world = await started()
+        const acme = TunnelWorld.Placement('p-1', TunnelWorld.AcmeConsole)
+        await world.Client.Refresh([acme, TunnelWorld.Placement('p-2', TunnelWorld.GlobexConsole)])
+        const ws = world.Edge.Sessions[0] as WebSocket
+        for (const [id, name] of [[1, TunnelWorld.AcmeConsole], [2, TunnelWorld.GlobexConsole]] as const)
+        {
+            const opened = world.Edge.Next(ws)
+            ws.send(TunnelFrames.Encode(new OpenStream(id, name)))
+            await opened
+        }
+        assert.equal(world.Client.KnownClusters, 2)
+        await world.Client.Refresh([acme])
+        assert.equal(world.Client.KnownClusters, 1)
+        const many = Array.from({ length: 40 }, (_, index) => TunnelWorld.Placement('p-' + String(index + 10), 'tenant' + String(index).padStart(2, '0') + '-abcd.hives.pragmatic-tech.ai'))
+        assert.equal(HostTunnelPlan.Of(many).Names.length, 64)
     })
 
     it('re-opens a dropped tunnel only after the back-off, and backs off longer while the edge refuses', async () =>

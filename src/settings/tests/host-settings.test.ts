@@ -23,6 +23,17 @@ describe('HostSettings', () =>
         assert.equal(settings.EnrolmentCodeFile, undefined)
     })
 
+    it('takes an https ACME directory for the hosted hives, refuses another, and allows at most 32 hive slots (two names each in one tunnel hello)', () =>
+    {
+        const staging = 'https://acme-staging-v02.api.letsencrypt.org/directory'
+        assert.equal(HostSettings.FromEnv({ ...SettingsFixture.Minimal, PRAGMATIC_HOST_ACME_DIRECTORY: staging }).AcmeDirectory, staging)
+        assert.equal(HostSettings.FromEnv(SettingsFixture.Minimal).AcmeDirectory, undefined)
+        assert.throws(() => HostSettings.FromEnv({ ...SettingsFixture.Minimal, PRAGMATIC_HOST_ACME_DIRECTORY: 'http://acme.example/dir' }), HostSettingsError)
+        const wide = { ...SettingsFixture.Minimal, PRAGMATIC_HOST_PORT_RANGE: '16444-16543' }
+        assert.equal(HostSettings.FromEnv({ ...wide, PRAGMATIC_HOST_HIVE_SLOTS: '32' }).HiveSlots, 32)
+        assert.throws(() => HostSettings.FromEnv({ ...wide, PRAGMATIC_HOST_HIVE_SLOTS: '33' }), HostSettingsError)
+    })
+
     it('an unconfigured start is refused naming every missing setting, with the start-smoke refusal prefix', () =>
     {
         assert.throws(() => HostSettings.FromEnv({}), (error: unknown) =>

@@ -53,7 +53,7 @@ has a cluster. The platform admits only the names of the hives placed on this ho
 ingress of that hive's own kind cluster: the node container's address on the `kind` docker network (`docker inspect`), port 443 (the
 vendored ingress-nginx listens on the node's host port 443), with the client's TLS passed on untouched. When the placements change the
 new tunnel is opened before the old one drains, so a connected hive is never cut by another's placement; a dropped tunnel is re-opened
-with jittered back-off from 1 s to 60 s; with no placed hive there is no tunnel. The hive's own certificate (ACME DNS-01 through the
+with jittered back-off from 1 s to 60 s (looked at every 5 s between two passes of the loop); with no placed hive there is no tunnel. The tunnel is never paused for one slow ingress connection (that stream is reset past 4 MiB unwritten), is dropped when the edge falls silent for 90 s, and a replaced tunnel refuses new streams and closes when its last one ends (or after 10 minutes). `PRAGMATIC_HOST_ACME_DIRECTORY` (optional, https) is passed to the chart as `agent.acmeDirectory`: a staging directory for a first run; at most 32 hive slots (two names each in the tunnel hello). The hive's own certificate (ACME DNS-01 through the
 platform) is the hive agent's, inside its cluster: this agent never sees a key.
 
 ## Development
