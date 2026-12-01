@@ -67,6 +67,9 @@ export class EngineInstaller
     private static readonly TimeoutFlag = '--timeout'
     private static readonly SetFlag = '--set'
     private static readonly SetStringFlag = '--set-string'
+    private static readonly SetFileFlag = '--set-file'
+    private static readonly ChannelUrl = 'agent.channelUrl'
+    private static readonly ChannelCaCert = 'agent.channelCaCert'
     private static readonly ChartPrefix = 'pragmatic-engine-'
     private static readonly ChartSuffix = '.tgz'
     private static readonly DigestLine = /^Digest:\s*(sha256:[0-9a-f]{64})\s*$/m
@@ -88,8 +91,19 @@ export class EngineInstaller
     private static readonly OpaqueType = 'Opaque'
     private readonly run: CheckedRunner
 
-    /** `acmeDirectory`: the ACME directory the hive agent orders its certificates from (the chart default, Let's Encrypt production, when undefined). */
-    public constructor(runner: IProcessRunner, private readonly files: StateFiles, private readonly chartReference: string = EngineInstaller.ChartReference, private readonly acmeDirectory: string | undefined = undefined)
+    /**
+     * `acmeDirectory`: the ACME directory the hive agent orders its certificates from (the chart default, Let's Encrypt
+     * production, when undefined). `channelUrl`/`channelCaCertFile`: a development platform (the e2e dev host, C5.3) points
+     * the placed hive's agent channel at its own address and hands the PEM CA file the hive trusts for that channel's TLS;
+     * both undefined in production (the chart default channel, a publicly trusted certificate).
+     */
+    public constructor(
+        runner: IProcessRunner,
+        private readonly files: StateFiles,
+        private readonly chartReference: string = EngineInstaller.ChartReference,
+        private readonly acmeDirectory: string | undefined = undefined,
+        private readonly channelUrl: string | undefined = undefined,
+        private readonly channelCaCertFile: string | undefined = undefined)
     {
         this.run = new CheckedRunner(runner)
     }
@@ -146,6 +160,8 @@ export class EngineInstaller
             E.SetStringFlag, E.ConsoleAddress,
             E.SetStringFlag, E.TlsMode,
             ...(this.acmeDirectory === undefined ? [] : [E.SetStringFlag, E.AcmeDirectory + E.Assign + this.acmeDirectory]),
+            ...(this.channelUrl === undefined ? [] : [E.SetStringFlag, E.ChannelUrl + E.Assign + this.channelUrl]),
+            ...(this.channelCaCertFile === undefined ? [] : [E.SetFileFlag, E.ChannelCaCert + E.Assign + this.channelCaCertFile]),
             ...(atomic ? [E.AtomicFlag] : []),
             E.WaitFlag, E.TimeoutFlag, E.HelmWait,
         ], undefined, E.HelmProcessTimeoutMs))

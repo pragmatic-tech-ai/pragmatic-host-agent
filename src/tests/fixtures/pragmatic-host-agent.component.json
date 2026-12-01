@@ -75,6 +75,20 @@
           "required": false,
           "secret": false,
           "description": "PRAGMATIC_HOST_ACME_DIRECTORY: The ACME directory the hosted hives order their certificates from (empty: Lets Encrypt production; a staging directory for a first run)."
+        },
+        {
+          "name": "hiveChannelUrl",
+          "type": "url",
+          "required": false,
+          "secret": false,
+          "description": "PRAGMATIC_HOST_HIVE_CHANNEL_URL: A development platform points the hosted hives agent channel at its own address (empty: the chart default channel, production)."
+        },
+        {
+          "name": "hiveChannelCaFile",
+          "type": "string",
+          "required": false,
+          "secret": false,
+          "description": "PRAGMATIC_HOST_HIVE_CHANNEL_CA_FILE: The PEM CA file the hosted hives trust for a development platform channel TLS (empty: a publicly trusted channel certificate, production)."
         }
       ]
     }

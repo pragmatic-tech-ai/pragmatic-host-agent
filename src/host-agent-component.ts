@@ -12,6 +12,8 @@ class HostAgentEnv
     public readonly EnrolmentCodeFile = 'PRAGMATIC_HOST_ENROLMENT_CODE_FILE'
     public readonly TrustRootFile = 'PRAGMATIC_HOST_TRUST_ROOT_FILE'
     public readonly AcmeDirectory = 'PRAGMATIC_HOST_ACME_DIRECTORY'
+    public readonly HiveChannelUrl = 'PRAGMATIC_HOST_HIVE_CHANNEL_URL'
+    public readonly HiveChannelCaFile = 'PRAGMATIC_HOST_HIVE_CHANNEL_CA_FILE'
 }
 
 /** The settings' defaults. */
@@ -56,6 +58,8 @@ export class HostAgentComponent
                     { name: 'enrolmentCode', type: SettingType.String, source: HostAgentComponent.Env.EnrolmentCodeFile, secret: true, description: 'The one-time host enrolment code from the platform admin console (read once, before enrolment).' },
                     { name: 'trustRootFile', type: SettingType.String, source: HostAgentComponent.Env.TrustRootFile, required: true, description: 'The pinned platform signing key (public, PEM) the enrolment answer must be signed by.' },
                     { name: 'acmeDirectory', type: SettingType.Url, source: HostAgentComponent.Env.AcmeDirectory, description: 'The ACME directory the hosted hives order their certificates from (empty: Lets Encrypt production; a staging directory for a first run).' },
+                    { name: 'hiveChannelUrl', type: SettingType.Url, source: HostAgentComponent.Env.HiveChannelUrl, description: 'A development platform points the hosted hives agent channel at its own address (empty: the chart default channel, production).' },
+                    { name: 'hiveChannelCaFile', type: SettingType.String, source: HostAgentComponent.Env.HiveChannelCaFile, description: 'The PEM CA file the hosted hives trust for a development platform channel TLS (empty: a publicly trusted channel certificate, production).' },
                 ],
             },
         ],

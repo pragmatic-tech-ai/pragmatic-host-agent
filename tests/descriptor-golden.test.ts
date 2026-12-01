@@ -13,7 +13,7 @@ class DescriptorGoldenFixture
     public static readonly Here = dirname(fileURLToPath(import.meta.url))
     public static readonly App = ReleaseApp.HostAgent
     public static readonly Golden = join(DescriptorGoldenFixture.Here, '..', 'src', 'tests', 'fixtures', 'pragmatic-host-agent.component.json')
-    public static readonly PinnedDigest = 'sha256:714f940b5ed68e5f89962317c3fe31b54e6b08e55181269e2c754212ebe6a620'
+    public static readonly PinnedDigest = 'sha256:bad16685b6029940a8ad2b8d15b57ea68a18d43aad103ed37d0ccec9c38abd3f'
     public static readonly PackageJson = join(DescriptorGoldenFixture.Here, '..', 'package.json')
     public static readonly Utf8 = 'utf8'
 
@@ -47,7 +47,7 @@ describe('release component descriptor', () =>
         const descriptor = Components.Of(F.App).ToJson() as { options: { name: string; settings: { name: string; secret?: boolean; default?: unknown }[] }[]; ports?: unknown[] }
         const core = descriptor.options.find(option => option.name === 'core')
         assert.ok(core !== undefined)
-        assert.deepEqual(core.settings.map(setting => setting.name), ['stateDir', 'channelUrl', 'machineName', 'meshAddress', 'hiveSlots', 'portRange', 'enrolmentCode', 'trustRootFile', 'acmeDirectory'])
+        assert.deepEqual(core.settings.map(setting => setting.name), ['stateDir', 'channelUrl', 'machineName', 'meshAddress', 'hiveSlots', 'portRange', 'enrolmentCode', 'trustRootFile', 'acmeDirectory', 'hiveChannelUrl', 'hiveChannelCaFile'])
         assert.equal(core.settings.find(setting => setting.name === 'enrolmentCode')?.secret, true)
         assert.equal(core.settings.find(setting => setting.name === 'channelUrl')?.default, 'https://agent.pragmatic-tech.ai')
         assert.equal(core.settings.find(setting => setting.name === 'hiveSlots')?.default, 4)

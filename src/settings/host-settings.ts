@@ -88,7 +88,11 @@ export class HostSettings
         public readonly EnrolmentCodeFile: string | undefined,
         public readonly TrustRootFile: string,
         /** The ACME directory the hosted hives order their certificates from (undefined: Let's Encrypt production, the chart default). */
-        public readonly AcmeDirectory: string | undefined = undefined)
+        public readonly AcmeDirectory: string | undefined = undefined,
+        /** A development platform points the placed hives' agent channel at its own address (undefined: the chart default channel, production). */
+        public readonly HiveChannelUrl: string | undefined = undefined,
+        /** The PEM CA file the placed hives trust for that dev channel's TLS (undefined: a publicly trusted channel certificate, production). */
+        public readonly HiveChannelCaFile: string | undefined = undefined)
     {
     }
 
@@ -160,11 +164,21 @@ export class HostSettings
         {
             problems.push(V.AcmeDirectory + S.MustBeHttps)
         }
+        const hiveChannelUrl = S.Text(env, V.HiveChannelUrl)
+        if (hiveChannelUrl !== undefined && !ProtocolNames.HttpsUrl.test(hiveChannelUrl))
+        {
+            problems.push(V.HiveChannelUrl + S.MustBeHttps)
+        }
+        const hiveChannelCaFile = S.Text(env, V.HiveChannelCaFile)
+        if (hiveChannelCaFile !== undefined && !hiveChannelCaFile.startsWith(S.Slash))
+        {
+            problems.push(V.HiveChannelCaFile + S.MustBeAbsolute)
+        }
         if (problems.length > 0)
         {
             throw new HostSettingsError(problems)
         }
-        return new HostSettings(stateDir, channelUrl, machine as string, mesh as string, slots, ports as PortRange, codeFile, trustRootFile as string, acmeDirectory)
+        return new HostSettings(stateDir, channelUrl, machine as string, mesh as string, slots, ports as PortRange, codeFile, trustRootFile as string, acmeDirectory, hiveChannelUrl, hiveChannelCaFile)
     }
 
     private static Text(env: NodeJS.ProcessEnv, name: string): string | undefined
