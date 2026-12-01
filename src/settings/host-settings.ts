@@ -92,7 +92,9 @@ export class HostSettings
         /** A development platform points the placed hives' agent channel at its own address (undefined: the chart default channel, production). */
         public readonly HiveChannelUrl: string | undefined = undefined,
         /** The PEM CA file the placed hives trust for that dev channel's TLS (undefined: a publicly trusted channel certificate, production). */
-        public readonly HiveChannelCaFile: string | undefined = undefined)
+        public readonly HiveChannelCaFile: string | undefined = undefined,
+        /** The registry host the placed hives pull their environment images from (undefined: the production image proxy, the chart default; a dev platform sets ghcr.io). */
+        public readonly HiveImageProxyRegistry: string | undefined = undefined)
     {
     }
 
@@ -174,11 +176,12 @@ export class HostSettings
         {
             problems.push(V.HiveChannelCaFile + S.MustBeAbsolute)
         }
+        const hiveImageProxyRegistry = S.Text(env, V.HiveImageProxyRegistry)
         if (problems.length > 0)
         {
             throw new HostSettingsError(problems)
         }
-        return new HostSettings(stateDir, channelUrl, machine as string, mesh as string, slots, ports as PortRange, codeFile, trustRootFile as string, acmeDirectory, hiveChannelUrl, hiveChannelCaFile)
+        return new HostSettings(stateDir, channelUrl, machine as string, mesh as string, slots, ports as PortRange, codeFile, trustRootFile as string, acmeDirectory, hiveChannelUrl, hiveChannelCaFile, hiveImageProxyRegistry)
     }
 
     private static Text(env: NodeJS.ProcessEnv, name: string): string | undefined

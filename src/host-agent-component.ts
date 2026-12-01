@@ -14,6 +14,7 @@ class HostAgentEnv
     public readonly AcmeDirectory = 'PRAGMATIC_HOST_ACME_DIRECTORY'
     public readonly HiveChannelUrl = 'PRAGMATIC_HOST_HIVE_CHANNEL_URL'
     public readonly HiveChannelCaFile = 'PRAGMATIC_HOST_HIVE_CHANNEL_CA_FILE'
+    public readonly HiveImageProxyRegistry = 'PRAGMATIC_HOST_HIVE_IMAGE_PROXY_REGISTRY'
 }
 
 /** The settings' defaults. */
@@ -36,7 +37,7 @@ export class HostAgentComponent
 {
     public static readonly Name = 'pragmatic-host-agent'
     /** The descriptor version: this application's package version (the release test pins it to package.json). */
-    public static readonly Version = '0.1.10'
+    public static readonly Version = '0.1.11'
     public static readonly Env = new HostAgentEnv()
     public static readonly Defaults = new HostAgentDefaults()
 
@@ -60,6 +61,7 @@ export class HostAgentComponent
                     { name: 'acmeDirectory', type: SettingType.Url, source: HostAgentComponent.Env.AcmeDirectory, description: 'The ACME directory the hosted hives order their certificates from (empty: Lets Encrypt production; a staging directory for a first run).' },
                     { name: 'hiveChannelUrl', type: SettingType.Url, source: HostAgentComponent.Env.HiveChannelUrl, description: 'A development platform points the hosted hives agent channel at its own address (empty: the chart default channel, production).' },
                     { name: 'hiveChannelCaFile', type: SettingType.String, source: HostAgentComponent.Env.HiveChannelCaFile, description: 'The PEM CA file the hosted hives trust for a development platform channel TLS (empty: a publicly trusted channel certificate, production).' },
+                    { name: 'hiveImageProxyRegistry', type: SettingType.String, source: HostAgentComponent.Env.HiveImageProxyRegistry, description: 'The registry host the hosted hives pull their environment images from (empty: the production image proxy registry.pragmatic-tech.ai, the chart default; a development platform sets ghcr.io so environments pull by the same digests the hive pods use).' },
                 ],
             },
         ],

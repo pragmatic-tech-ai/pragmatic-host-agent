@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "component": "pragmatic-host-agent",
-  "version": "0.1.10",
+  "version": "0.1.11",
   "options": [
     {
       "name": "core",
@@ -89,6 +89,13 @@
           "required": false,
           "secret": false,
           "description": "PRAGMATIC_HOST_HIVE_CHANNEL_CA_FILE: The PEM CA file the hosted hives trust for a development platform channel TLS (empty: a publicly trusted channel certificate, production)."
+        },
+        {
+          "name": "hiveImageProxyRegistry",
+          "type": "string",
+          "required": false,
+          "secret": false,
+          "description": "PRAGMATIC_HOST_HIVE_IMAGE_PROXY_REGISTRY: The registry host the hosted hives pull their environment images from (empty: the production image proxy registry.pragmatic-tech.ai, the chart default; a development platform sets ghcr.io so environments pull by the same digests the hive pods use)."
         }
       ]
     }

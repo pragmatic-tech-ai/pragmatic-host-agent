@@ -85,6 +85,7 @@ export class EngineInstaller
     private static readonly ConsoleAddress = 'console.address=relayed-hive-subdomain'
     private static readonly TlsMode = 'tls.mode=self-signed'
     private static readonly AcmeDirectory = 'agent.acmeDirectory'
+    private static readonly ImageProxyRegistry = 'images.proxyRegistry'
     private static readonly ApiVersion = 'v1'
     private static readonly ListKind = 'List'
     private static readonly NamespaceKind = 'Namespace'
@@ -97,7 +98,11 @@ export class EngineInstaller
      * production, when undefined). `channelUrl`/`channelCaCertFile`: a development platform (the e2e dev host, C5.3) points
      * the placed hive's agent channel at its own address and hands the PEM CA file the hive trusts for that channel's TLS;
      * `trustRootFile`: that platform's signing public key (PEM) the hive pins instead of the chart default (the production
-     * signing key), so the dev platform's enrolment answer verifies. All undefined in production (the chart defaults).
+     * signing key), so the dev platform's enrolment answer verifies. `imageProxyRegistry`: the host the placed hive's
+     * environment images are pulled from (chart value `images.proxyRegistry`); a development platform sets it to `ghcr.io`
+     * so environments pull by the same digests the hive's own pods use (and verify under the same registry grant) instead
+     * of the production image proxy `registry.pragmatic-tech.ai`, which a hermetic stack has no credentials for. All
+     * undefined in production (the chart defaults).
      */
     public constructor(
         runner: IProcessRunner,
@@ -106,7 +111,8 @@ export class EngineInstaller
         private readonly acmeDirectory: string | undefined = undefined,
         private readonly channelUrl: string | undefined = undefined,
         private readonly channelCaCertFile: string | undefined = undefined,
-        private readonly trustRootFile: string | undefined = undefined)
+        private readonly trustRootFile: string | undefined = undefined,
+        private readonly imageProxyRegistry: string | undefined = undefined)
     {
         this.run = new CheckedRunner(runner)
     }
@@ -166,6 +172,7 @@ export class EngineInstaller
             ...(this.channelUrl === undefined ? [] : [E.SetStringFlag, E.ChannelUrl + E.Assign + this.channelUrl]),
             ...(this.channelCaCertFile === undefined ? [] : [E.SetFileFlag, E.ChannelCaCert + E.Assign + this.channelCaCertFile]),
             ...(this.trustRootFile === undefined ? [] : [E.SetFileFlag, E.TrustRootPublicKey + E.Assign + this.trustRootFile]),
+            ...(this.imageProxyRegistry === undefined ? [] : [E.SetStringFlag, E.ImageProxyRegistry + E.Assign + this.imageProxyRegistry]),
             ...(atomic ? [E.AtomicFlag] : []),
             E.WaitFlag, E.TimeoutFlag, E.HelmWait,
         ], undefined, E.HelmProcessTimeoutMs))
