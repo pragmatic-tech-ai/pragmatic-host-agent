@@ -53,16 +53,19 @@ describe('EngineInstaller dev platform channel (C5.3)', () =>
         states.push(state)
         const channelUrl = 'https://host.docker.internal:7003'
         const caFile = '/state/dev-channel-ca.pem'
+        const trustRootFile = '/state/platform-signing.pub'
         const withDev = InstallerFixture.Runner()
-        await new EngineInstaller(withDev, state.Files, undefined, undefined, channelUrl, caFile).Install(InstallerFixture.Access, InstallerFixture.Target)
+        await new EngineInstaller(withDev, state.Files, undefined, undefined, channelUrl, caFile, trustRootFile).Install(InstallerFixture.Access, InstallerFixture.Target)
         const argv = InstallerFixture.HelmInstall(withDev)
         const urlAt = argv.indexOf('agent.channelUrl=' + channelUrl)
         assert.ok(urlAt > 0 && argv[urlAt - 1] === '--set-string', 'the channel URL is a string value')
         const caAt = argv.indexOf('agent.channelCaCert=' + caFile)
         assert.ok(caAt > 0 && argv[caAt - 1] === '--set-file', 'the CA is set from the file (its content becomes the value)')
+        const trustAt = argv.indexOf('agent.trustRoot.publicKey=' + trustRootFile)
+        assert.ok(trustAt > 0 && argv[trustAt - 1] === '--set-file', 'the dev platform signing key is pinned from the file')
 
         const plain = InstallerFixture.Runner()
         await new EngineInstaller(plain, state.Files).Install(InstallerFixture.Access, InstallerFixture.Target)
-        assert.ok(!InstallerFixture.HelmInstall(plain).some(part => part.startsWith('agent.channelUrl') || part.startsWith('agent.channelCaCert')), 'unset: the chart default channel (production)')
+        assert.ok(!InstallerFixture.HelmInstall(plain).some(part => part.startsWith('agent.channelUrl') || part.startsWith('agent.channelCaCert') || part.startsWith('agent.trustRoot')), 'unset: the chart default channel and trust root (production)')
     })
 })

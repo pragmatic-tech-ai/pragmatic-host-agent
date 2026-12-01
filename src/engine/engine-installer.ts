@@ -70,6 +70,7 @@ export class EngineInstaller
     private static readonly SetFileFlag = '--set-file'
     private static readonly ChannelUrl = 'agent.channelUrl'
     private static readonly ChannelCaCert = 'agent.channelCaCert'
+    private static readonly TrustRootPublicKey = 'agent.trustRoot.publicKey'
     private static readonly ChartPrefix = 'pragmatic-engine-'
     private static readonly ChartSuffix = '.tgz'
     private static readonly DigestLine = /^Digest:\s*(sha256:[0-9a-f]{64})\s*$/m
@@ -95,7 +96,8 @@ export class EngineInstaller
      * `acmeDirectory`: the ACME directory the hive agent orders its certificates from (the chart default, Let's Encrypt
      * production, when undefined). `channelUrl`/`channelCaCertFile`: a development platform (the e2e dev host, C5.3) points
      * the placed hive's agent channel at its own address and hands the PEM CA file the hive trusts for that channel's TLS;
-     * both undefined in production (the chart default channel, a publicly trusted certificate).
+     * `trustRootFile`: that platform's signing public key (PEM) the hive pins instead of the chart default (the production
+     * signing key), so the dev platform's enrolment answer verifies. All undefined in production (the chart defaults).
      */
     public constructor(
         runner: IProcessRunner,
@@ -103,7 +105,8 @@ export class EngineInstaller
         private readonly chartReference: string = EngineInstaller.ChartReference,
         private readonly acmeDirectory: string | undefined = undefined,
         private readonly channelUrl: string | undefined = undefined,
-        private readonly channelCaCertFile: string | undefined = undefined)
+        private readonly channelCaCertFile: string | undefined = undefined,
+        private readonly trustRootFile: string | undefined = undefined)
     {
         this.run = new CheckedRunner(runner)
     }
@@ -162,6 +165,7 @@ export class EngineInstaller
             ...(this.acmeDirectory === undefined ? [] : [E.SetStringFlag, E.AcmeDirectory + E.Assign + this.acmeDirectory]),
             ...(this.channelUrl === undefined ? [] : [E.SetStringFlag, E.ChannelUrl + E.Assign + this.channelUrl]),
             ...(this.channelCaCertFile === undefined ? [] : [E.SetFileFlag, E.ChannelCaCert + E.Assign + this.channelCaCertFile]),
+            ...(this.trustRootFile === undefined ? [] : [E.SetFileFlag, E.TrustRootPublicKey + E.Assign + this.trustRootFile]),
             ...(atomic ? [E.AtomicFlag] : []),
             E.WaitFlag, E.TimeoutFlag, E.HelmWait,
         ], undefined, E.HelmProcessTimeoutMs))

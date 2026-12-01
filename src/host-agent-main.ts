@@ -162,7 +162,7 @@ export class HostAgentMain
             Store: store,
             Driver: driver,
             Ports: new PortAllocator(settings.Ports),
-            Engine: new EngineInstaller(runner, files, undefined, settings.AcmeDirectory, settings.HiveChannelUrl, settings.HiveChannelCaFile),
+            Engine: new EngineInstaller(runner, files, undefined, settings.AcmeDirectory, settings.HiveChannelUrl, settings.HiveChannelCaFile, settings.HiveChannelUrl === undefined ? undefined : settings.TrustRootFile),
             Kube: new KubectlHostedKubeFactory(runner),
             Credentials: new ClusterCredentialIssuer(clock),
             Channel: channel,
