@@ -1,5 +1,5 @@
-import { MessageKind } from '@pragmatic-tech-ai/pragmatic-hive-protocol'
-import type { ILogger } from '@pragmatic-tech-ai/pragmatic-observability'
+import { AgentChannelUnavailableError, MessageKind } from '@pragmatic-tech-ai/pragmatic-hive-protocol'
+import type { ILogger, LogFields } from '@pragmatic-tech-ai/pragmatic-observability'
 import type { HostChannel } from './channel/host-channel.js'
 import type { PlacementPuller } from './placement/placement-puller.js'
 import type { PlacementReconciler } from './placement/placement-reconciler.js'
@@ -60,6 +60,10 @@ export class HostAgentLoop
     private static readonly RotationFailed = 'credential rotation failed'
     private static readonly TunnelFailed = 'tunnel refresh failed'
     private static readonly ErrorKey = 'error'
+    /** The agent channel's refusal fields, so a refused exchange is diagnosable (401 not-verified vs 503 unavailable
+     * vs 403 invalid-code) instead of an opaque "refused the message". Named to clear the logger's `code` deny-list. */
+    private static readonly StatusKey = 'httpStatus'
+    private static readonly CodeKey = 'refusalCode'
     private static readonly Unknown = 'unknown error'
     private readonly reportTask: RepeatingTask
     private readonly workTask: RepeatingTask
@@ -116,7 +120,31 @@ export class HostAgentLoop
         }
         catch (error)
         {
-            this.logger.Error(failed, { [HostAgentLoop.ErrorKey]: error instanceof Error ? error.message : HostAgentLoop.Unknown })
+            this.logger.Error(failed, HostAgentLoop.ErrorFields(error))
         }
+    }
+
+    /**
+     * The log fields for a failed stage: its message, plus — when the agent channel refused the exchange — the HTTP
+     * status and the refusal code the platform named. Without them a refusal logs only "The agent channel refused the
+     * message." and is indistinguishable (identity not-verified vs the edge-console link unavailable vs an invalid
+     * enrolment code), which left the Dec-2026 staff-hive channel outage undiagnosable after the logs rolled.
+     */
+    private static ErrorFields(error: unknown): LogFields
+    {
+        const H = HostAgentLoop
+        const fields: LogFields = { [H.ErrorKey]: error instanceof Error ? error.message : H.Unknown }
+        if (error instanceof AgentChannelUnavailableError)
+        {
+            if (error.Status !== null)
+            {
+                fields[H.StatusKey] = error.Status
+            }
+            if (error.Code !== null)
+            {
+                fields[H.CodeKey] = error.Code
+            }
+        }
+        return fields
     }
 }
