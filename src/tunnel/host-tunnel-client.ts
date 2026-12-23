@@ -75,6 +75,21 @@ export interface HostTunnelOptions
     Session?: { WatchdogMs?: number, StreamBufferBytes?: number, DrainDeadlineMs?: number }
     /** How often a dropped tunnel is looked at between two passes of the host's loop (default 5 s). */
     WatchMs?: number
+    /** How often the tunnel's state is logged as one snapshot line (default 60 s). */
+    SnapshotMs?: number
+}
+
+/** The host tunnel's state at one instant (for the periodic snapshot and tests). */
+export interface HostTunnelSnapshot
+{
+    /** The active session's id, or undefined when no tunnel is up. */
+    readonly Session: number | undefined
+    /** The names the active plan announces. */
+    readonly Names: readonly string[]
+    /** Streams open on the active session. */
+    readonly Streams: number
+    /** The ingress address known for each cluster, and how old that answer is. */
+    readonly Clusters: Readonly<Record<string, { Address: string, AgeMs: number }>>
 }
 
 /**
@@ -94,22 +109,38 @@ export class HostTunnelClient implements IStreamTargets
     public static readonly DefaultWatchMs = 5000
     /** TunnelHello names at most 64 names: 32 hives, two names each. */
     public static readonly MaxNames = 64
+    public static readonly DefaultSnapshotMs = 60_000
     private static readonly OpenFailedLine = 'tunnel could not be opened'
     private static readonly DroppedLine = 'tunnel dropped'
     private static readonly OpenedLine = 'tunnel opened'
+    private static readonly DrainingLine = 'tunnel draining (replaced)'
+    private static readonly PlanChangedLine = 'tunnel plan changed'
+    private static readonly SnapshotLine = 'tunnel snapshot'
     private static readonly EventKey = 'event'
     private static readonly ErrorKey = 'error'
     private static readonly NamesKey = 'names'
+    private static readonly CountKey = 'count'
+    private static readonly SessionKey = 'session'
+    private static readonly StreamsKey = 'streams'
+    private static readonly AddedKey = 'added'
+    private static readonly RemovedKey = 'removed'
+    private static readonly ClustersKey = 'clusters'
     private static readonly UnknownError = 'Error'
     private static readonly OpenFailedEvent = 'tunnel-open-failed'
     private static readonly OpenedEvent = 'tunnel-opened'
     private static readonly DroppedEvent = 'tunnel-dropped'
+    private static readonly DrainingEvent = 'tunnel-draining'
+    private static readonly PlanChangedEvent = 'tunnel-plan-changed'
+    private static readonly SnapshotEvent = 'tunnel-snapshot'
 
     private plan = HostTunnelPlan.Of([])
     private active: TunnelSession | undefined
+    private activeSession = 0
+    private sessionSeq = 0
     private busy = false
     private failures = 0
     private watch: NodeJS.Timeout | undefined
+    private report: NodeJS.Timeout | undefined
     private nextAttempt = 0
     private readonly addresses = new Map<string, { Address: string, At: number }>()
 
@@ -120,7 +151,9 @@ export class HostTunnelClient implements IStreamTargets
     /** One pass: take the placements' names, and open a new session when they are not the ones announced (or none is up). */
     public async Refresh(records: readonly PlacementRecord[]): Promise<void>
     {
+        const previous = this.plan.Names
         this.plan = HostTunnelPlan.Of(records)
+        this.ReportPlanChange(previous, this.plan.Names)
         for (const cluster of [...this.addresses.keys()])
         {
             if (!this.plan.HasCluster(cluster))
@@ -129,7 +162,23 @@ export class HostTunnelClient implements IStreamTargets
             }
         }
         this.EnsureWatching()
+        this.EnsureReporting()
         await this.Converge()
+    }
+
+    /** Logs which names the announced set gained and lost when it changes (so a hive silently dropped from the plan is visible). */
+    private ReportPlanChange(previous: readonly string[], next: readonly string[]): void
+    {
+        const H = HostTunnelClient
+        const before = new Set(previous)
+        const after = new Set(next)
+        const added = next.filter(name => !before.has(name))
+        const removed = previous.filter(name => !after.has(name))
+        if (added.length === 0 && removed.length === 0)
+        {
+            return
+        }
+        this.options.Logger.Info(H.PlanChangedLine, { [H.EventKey]: H.PlanChangedEvent, [H.AddedKey]: added, [H.RemovedKey]: removed, [H.NamesKey]: [...next] })
     }
 
     /** How many clusters whose ingress address is remembered (it forgets a removed hive cluster at the next pass). */
@@ -153,8 +202,42 @@ export class HostTunnelClient implements IStreamTargets
     {
         clearInterval(this.watch)
         this.watch = undefined
+        clearInterval(this.report)
+        this.report = undefined
         this.active?.Close()
         this.active = undefined
+    }
+
+    /** The tunnel's state at this instant: the active session and its names/streams, and the ingress address known for each cluster. */
+    public Snapshot(): HostTunnelSnapshot
+    {
+        const now = (this.options.Now ?? Date.now)()
+        const clusters: Record<string, { Address: string, AgeMs: number }> = {}
+        for (const [cluster, known] of this.addresses)
+        {
+            clusters[cluster] = { Address: known.Address, AgeMs: now - known.At }
+        }
+        return {
+            Session: this.active === undefined ? undefined : this.activeSession,
+            Names: [...this.plan.Names],
+            Streams: this.active?.StreamCount ?? 0,
+            Clusters: clusters,
+        }
+    }
+
+    /** Writes the current snapshot as one log line (periodically, and once per `Refresh` is not needed: the timer covers it). */
+    public LogSnapshot(): void
+    {
+        const H = HostTunnelClient
+        const snapshot = this.Snapshot()
+        this.options.Logger.Info(H.SnapshotLine, {
+            [H.EventKey]: H.SnapshotEvent,
+            [H.SessionKey]: snapshot.Session,
+            [H.StreamsKey]: snapshot.Streams,
+            [H.CountKey]: snapshot.Names.length,
+            [H.NamesKey]: snapshot.Names,
+            [H.ClustersKey]: snapshot.Clusters,
+        })
     }
 
     /** Between two passes of the host's loop (30 s) a dropped tunnel is looked at every few seconds, so it is back well inside a minute. */
@@ -164,6 +247,16 @@ export class HostTunnelClient implements IStreamTargets
         {
             this.watch = setInterval(() => void this.Converge().catch(() => undefined), this.options.WatchMs ?? HostTunnelClient.DefaultWatchMs)
             this.watch.unref()
+        }
+    }
+
+    /** Logs a state snapshot on a steady cadence, so the tunnel's state is in the log even when nothing is going wrong. */
+    private EnsureReporting(): void
+    {
+        if (this.report === undefined)
+        {
+            this.report = setInterval(() => this.LogSnapshot(), this.options.SnapshotMs ?? HostTunnelClient.DefaultSnapshotMs)
+            this.report.unref()
         }
     }
 
@@ -212,10 +305,17 @@ export class HostTunnelClient implements IStreamTargets
                 return
             }
             this.failures = 0
+            this.sessionSeq += 1
+            const session = this.sessionSeq
+            if (current !== undefined)
+            {
+                this.options.Logger.Info(H.DrainingLine, { [H.EventKey]: H.DrainingEvent, [H.SessionKey]: this.activeSession, [H.StreamsKey]: current.StreamCount })
+                current.Drain()
+            }
             this.active = next
-            current?.Drain()
-            next.OnClosed(() => this.Dropped(next))
-            this.options.Logger.Info(H.OpenedLine, { [H.EventKey]: H.OpenedEvent, [H.NamesKey]: next.Names.length })
+            this.activeSession = session
+            next.OnClosed(() => this.Dropped(next, session))
+            this.options.Logger.Info(H.OpenedLine, { [H.EventKey]: H.OpenedEvent, [H.SessionKey]: session, [H.CountKey]: next.Names.length, [H.NamesKey]: [...next.Names] })
         }
         finally
         {
@@ -224,14 +324,14 @@ export class HostTunnelClient implements IStreamTargets
     }
 
     /** The active session went away (not replaced): the next pass opens another after a short wait. */
-    private Dropped(session: TunnelSession): void
+    private Dropped(session: TunnelSession, id: number): void
     {
         const H = HostTunnelClient
         if (this.active === session)
         {
             this.active = undefined
             this.nextAttempt = (this.options.Now ?? Date.now)() + H.BackoffMs(1, (this.options.Random ?? Math.random)())
-            this.options.Logger.Warn(H.DroppedLine, { [H.EventKey]: H.DroppedEvent })
+            this.options.Logger.Warn(H.DroppedLine, { [H.EventKey]: H.DroppedEvent, [H.SessionKey]: id })
         }
     }
 
