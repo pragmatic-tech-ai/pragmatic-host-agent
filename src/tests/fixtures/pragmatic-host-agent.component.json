@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "component": "pragmatic-host-agent",
-  "version": "0.1.11",
+  "version": "0.1.12",
   "options": [
     {
       "name": "core",
