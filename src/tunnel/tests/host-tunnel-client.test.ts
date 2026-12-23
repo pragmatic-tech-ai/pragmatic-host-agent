@@ -7,7 +7,7 @@ import {
     ClusterKind, CloseStream, MessageKind, OpenStream, SignedEnvelope, StreamCloseReason, StreamOpened, TunnelFrames, TunnelHello, TunnelReady,
 } from '@pragmatic-tech-ai/pragmatic-hive-protocol'
 import { FakeAgentChannel, FakeClock, FakeHostAgent, FakePlatform } from '@pragmatic-tech-ai/pragmatic-hive-protocol/testing'
-import { NullLogger } from '@pragmatic-tech-ai/pragmatic-observability'
+import { NullLogger, type ILogger, type LogFields } from '@pragmatic-tech-ai/pragmatic-observability'
 import { HostChannel } from '../../channel/host-channel.js'
 import { ClusterNames } from '../../cluster/cluster-driver.js'
 import { HostEnrolmentState } from '../../enrolment/host-enrolment-state.js'
@@ -108,6 +108,38 @@ class FakeIngress
             socket.destroy()
         }
         await new Promise<void>(resolve => this.server.close(() => resolve()))
+    }
+}
+
+/** An ILogger that keeps every record, so a test can read the structured events the tunnel emitted. */
+class CapturingLogger implements ILogger
+{
+    public readonly Records: Array<{ Message: string, Fields: LogFields }> = []
+
+    public Info(message: string, fields: LogFields = {}): void
+    {
+        this.Records.push({ Message: message, Fields: fields })
+    }
+
+    public Warn(message: string, fields: LogFields = {}): void
+    {
+        this.Records.push({ Message: message, Fields: fields })
+    }
+
+    public Error(message: string, fields: LogFields = {}): void
+    {
+        this.Records.push({ Message: message, Fields: fields })
+    }
+
+    public Child(): ILogger
+    {
+        return this
+    }
+
+    /** The fields of every record whose `event` field equals `event`. */
+    public Events(event: string): LogFields[]
+    {
+        return this.Records.filter(record => record.Fields.event === event).map(record => record.Fields)
     }
 }
 
@@ -212,6 +244,30 @@ describe('HostTunnelClient', () =>
         assert.equal(world.Edge.Sessions.length, 2)
         assert.deepEqual(world.Edge.NamesOf(1), [TunnelWorld.AcmeConsole, TunnelWorld.AcmeIdp, TunnelWorld.GlobexConsole, TunnelWorld.GlobexIdp].sort())
         await TunnelWorld.Until(() => (world.Edge.Sessions[0] as WebSocket).readyState === 3, 3000)
+    })
+
+    it('logs which names the announced set gains and loses when the plan changes', async () =>
+    {
+        const log = new CapturingLogger()
+        const world = await started(undefined, w => { w.Options = { Logger: log } })
+        const acme = TunnelWorld.Placement('p-1', TunnelWorld.AcmeConsole)
+        await world.Client.Refresh([acme])
+        const gained = log.Events('tunnel-plan-changed')
+        assert.equal(gained.length, 1)
+        assert.deepEqual([...(gained[0]?.added as string[])].sort(), [TunnelWorld.AcmeConsole, TunnelWorld.AcmeIdp].sort())
+        await world.Client.Refresh([])
+        const lost = log.Events('tunnel-plan-changed').at(-1)
+        assert.deepEqual([...(lost?.removed as string[])].sort(), [TunnelWorld.AcmeConsole, TunnelWorld.AcmeIdp].sort())
+    })
+
+    it('snapshots the active session and the plan it announces', async () =>
+    {
+        const world = await started()
+        await world.Client.Refresh([TunnelWorld.Placement('p-1', TunnelWorld.AcmeConsole)])
+        const snapshot = world.Client.Snapshot()
+        assert.notEqual(snapshot.Session, undefined, 'a tunnel is up')
+        assert.deepEqual([...snapshot.Names].sort(), [TunnelWorld.AcmeConsole, TunnelWorld.AcmeIdp].sort())
+        assert.equal(snapshot.Streams, 0)
     })
 
     it('only a placement with a cluster, a name and a live step is announced', () =>
